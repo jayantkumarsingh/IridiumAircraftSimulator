@@ -52,9 +52,9 @@ The simulation holds the aircraft position and attitude fixed while the satellit
 
 ## Viasat / Inmarsat L-band
 
-In **Simulation settings**, choose **Viasat / Inmarsat ? L-band**, then select **Load satellites** if the network is not already cached. The selector switches the markers, Sky View, and forecast while retaining your observer and aircraft settings.
+In **Simulation settings**, choose **Viasat / Inmarsat (L-band)**, then select **Load satellites** if the network is not already cached. The selector switches the markers, Sky View, and forecast while retaining your observer and aircraft settings.
 
-This mode tracks Inmarsat?4 F1?F3, Alphasat, and Inmarsat?6 F1 from CelesTrak GP CSV. It models geometric visibility and airframe blockage. The estimated free-space path loss uses a representative 1,542 MHz downlink. Service availability also depends on beam coverage and terminal compatibility.
+This mode tracks Inmarsat-4 F1 through F3, Alphasat, and Inmarsat-6 F1 from CelesTrak GP CSV. It models geometric visibility and airframe blockage. The estimated free-space path loss uses a representative 1,542 MHz downlink. Service availability also depends on beam coverage and terminal compatibility.
 
 GitHub Pages serves an independently cached snapshot for this network. Local and Android builds fetch the Inmarsat records and Alphasat GP CSV from CelesTrak.
 

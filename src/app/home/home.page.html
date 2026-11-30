@@ -186,8 +186,8 @@
           <label class="satellite-network">
             Satellite network
             <select [ngModel]="network" (ngModelChange)="setNetwork($event)" [disabled]="loadingSatellites">
-              <option value="iridium">Iridium NEXT ? L-band</option>
-              <option value="inmarsat">Viasat / Inmarsat ? L-band</option>
+              <option value="iridium">Iridium NEXT (L-band)</option>
+              <option value="inmarsat">Viasat / Inmarsat (L-band)</option>
             </select>
           </label>
           @if (network === 'inmarsat') {

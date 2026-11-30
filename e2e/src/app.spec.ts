@@ -47,7 +47,7 @@ test('switches L-band networks with independent caches and excludes Ka-band spac
   await expect(page.getByText('Device location', { exact: false })).toBeVisible();
   await load.click();
   await expect(page.getByRole('heading', { name: 'IRIDIUM 106' })).toBeVisible();
-  await network.selectOption('inmarsat');
+  await network.selectOption({ label: 'Viasat / Inmarsat (L-band)' });
   await expect(markers).toHaveCount(0);
   await load.click();
   await expect(page.getByRole('heading', { name: 'INMARSAT 4-F3' })).toBeVisible();
@@ -61,7 +61,7 @@ test('switches L-band networks with independent caches and excludes Ka-band spac
   await page.getByRole('checkbox', { name: 'Aircraft simulation' }).check();
   await page.getByRole('combobox', { name: 'Antenna location' }).selectOption({ label: 'Underside' });
   await expect(page.getByText(/1 blocked by the airframe/)).toBeVisible();
-  await network.selectOption('iridium');
+  await network.selectOption({ label: 'Iridium NEXT (L-band)' });
   await expect(page.getByRole('heading', { name: 'IRIDIUM 106' })).toBeVisible();
   await network.selectOption('inmarsat');
   await expect(page.getByRole('heading', { name: 'INMARSAT 4-F3' })).toBeVisible();
