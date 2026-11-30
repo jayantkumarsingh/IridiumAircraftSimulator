@@ -1,24 +1,19 @@
 <ion-header>
-  <ion-toolbar>
+  <ion-toolbar [class.with-toolbar-actions]="selected || !showLocation">
     <ion-title>Iridium Aircraft Simulator</ion-title>
-    <ion-buttons slot="end">
-      <ion-button (click)="loadSatellites()">Load satellites</ion-button>
+    <ion-buttons slot="end" class="toolbar-actions">
       @if (selected) {
-        <ion-button (click)="toggleAllFootprints()" [attr.aria-pressed]="showAllFootprints">
+        <ion-button fill="outline" (click)="toggleAllFootprints()" [attr.aria-pressed]="showAllFootprints">
           {{ showAllFootprints ? 'Hide all footprints' : 'Show all footprints' }}
         </ion-button>
-        <ion-button (click)="showSatellite = !showSatellite"
+        <ion-button fill="outline" (click)="showSatellite = !showSatellite"
         [attr.aria-expanded]="showSatellite">Satellite</ion-button>
       }
-      <ion-button (click)="toggleLocationPanel()"
-      [attr.aria-expanded]="showLocation">My location</ion-button>
+      @if (!showLocation) {
+        <ion-button fill="outline" (click)="toggleLocationPanel()">Simulation settings</ion-button>
+      }
     </ion-buttons>
   </ion-toolbar>
-  @if (map && !selected) {
-    <ion-toolbar>
-      <ion-text slot="start" class="ion-padding-start" role="status">Click Load satellites to get satellite positions.</ion-text>
-    </ion-toolbar>
-  }
 </ion-header>
 
 <ion-content>
@@ -173,13 +168,18 @@
       </div>
     }
 
-    <div id="map_canvas"></div>
+    <div id="map_canvas">
+      @if (map && !selected) {
+        <button class="location-button map-load-button" type="button"
+          (click)="$event.stopPropagation(); loadSatellites()">Load satellites</button>
+      }
+    </div>
 
     @if (showLocation) {
       <aside class="info-panel location-panel" aria-labelledby="location-heading">
         <header class="panel-header">
-          <h2 id="location-heading">My location</h2>
-          <button type="button" class="close" aria-label="Close location panel"
+          <h2 id="location-heading">Simulation settings</h2>
+          <button type="button" class="close" aria-label="Close simulation settings"
           (click)="toggleLocationPanel()">&times;</button>
         </header>
         <div class="panel-body">
@@ -203,34 +203,49 @@
             Aircraft simulation
           </label>
           @if (aircraftMode) {
+            <section class="aircraft-preview-card" aria-label="Aircraft preview">
+              <div class="aircraft-preview-header">
+                <h3>Aircraft preview</h3>
+                <div class="preview-views" role="group" aria-label="Preview view">
+                  <button type="button" [attr.aria-pressed]="airframePreviewView === 'top'"
+                    (click)="setAirframePreviewView('top')">Top</button>
+                  <button type="button" [attr.aria-pressed]="airframePreviewView === 'side'"
+                    (click)="setAirframePreviewView('side')">Side</button>
+                </div>
+              </div>
+              <canvas #airframePreview class="airframe-preview" width="420" height="275" role="img"
+                [attr.aria-label]="(airframePreviewView === 'top' ? 'Top' : 'Side') + ' view of the aircraft with the ' + mounts[mountIndex].name + ' mount highlighted'"></canvas>
+            </section>
             <fieldset class="aircraft-mounts">
-              <legend>Antenna location</legend>
-              <canvas #airframePreview class="airframe-preview" width="420" height="275"
-                role="img" [attr.aria-label]="'Top view of the aircraft with the ' + mounts[mountIndex].name + ' mount highlighted'"></canvas>
-              @if (mounts[mountIndex].position[2] > 0) {
-                <p class="muted">Dashed marker shows the mount underneath the fuselage.</p>
-              }
-              @for (candidate of mounts; track candidate.name; let index = $index) {
-                <label class="aircraft-mount-option" [class.active-mount]="mountIndex === index">
-                  <input type="radio" name="antenna-mount" [checked]="mountIndex === index" (change)="setMount(index)">
-                  <span>{{ candidate.name }}</span>
-                  <small>{{ candidate.description }}</small>
-                </label>
-              }
+              <legend><label for="antenna-mount">Antenna location</label></legend>
+              <select id="antenna-mount" aria-describedby="antenna-mount-description"
+                [ngModel]="mountIndex" (ngModelChange)="setMount($event)">
+                @for (candidate of mounts; track candidate.name; let index = $index) {
+                  <option [ngValue]="index">{{ candidate.name }}</option>
+                }
+              </select>
+              <p class="muted" id="antenna-mount-description">
+                {{ mounts[mountIndex].description }}.
+                @if (mounts[mountIndex].position[2] > 0) {
+                  The dashed marker indicates the underside mount.
+                }
+              </p>
             </fieldset>
-            <fieldset class="aircraft-controls">
-              <legend>Aircraft position and attitude</legend>
-              @for (control of aircraftControls; track control.key) {
-                <label>
-                  {{ control.label }}
-                  <input #setting type="number" [min]="control.min" [max]="control.max"
-                    [step]="control.step" [value]="aircraft[control.key]"
-                    (change)="setAircraftControl(control.key, setting.valueAsNumber)">
-                </label>
-              }
-            </fieldset>
-            <p class="muted">Set latitude and longitude with <strong>Pick on map</strong>. Heading 0° is north. Positive pitch raises the nose. Positive bank lowers the right wing.</p>
-            <p class="muted">Generic airframe. Predictions use geometric blockage and hold aircraft position and attitude fixed.</p>
+            <details class="aircraft-section">
+              <summary>Aircraft position and attitude</summary>
+              <div class="aircraft-controls">
+                @for (control of aircraftControls; track control.key) {
+                  <label>
+                    {{ control.label }}
+                    <input #setting type="number" [min]="control.min" [max]="control.max"
+                      [step]="control.step" [value]="aircraft[control.key]"
+                      (change)="setAircraftControl(control.key, setting.valueAsNumber)">
+                  </label>
+                }
+              </div>
+              <p class="muted">Set latitude and longitude with <strong>Pick on map</strong>. Heading 0° is north. Positive pitch raises the nose. Positive bank lowers the right wing.</p>
+              <p class="muted">Generic airframe. Predictions use geometric blockage and hold aircraft position and attitude fixed.</p>
+            </details>
           }
         </div>
       </aside>

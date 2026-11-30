@@ -4,9 +4,11 @@ test('the browser preview loads the tracker and location panel', async ({ page }
   await page.goto('/');
   await expect(page.getByText('Iridium Aircraft Simulator', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Load satellites' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'My location' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close location panel' }).click();
-  await expect(page.getByRole('heading', { name: 'My location' })).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Simulation settings' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close simulation settings' }).click();
+  await expect(page.getByRole('heading', { name: 'Simulation settings' })).toBeHidden();
+  await page.getByRole('button', { name: 'Simulation settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Simulation settings' })).toBeVisible();
 });
 
 const tle = [
@@ -46,7 +48,7 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
   });
   await page.goto('/');
   const loadSatellites = page.getByRole('button', { name: 'Load satellites' });
-  await expect(loadSatellites).toBeVisible();
+  await expect(loadSatellites).toBeHidden();
   await page.locator('#map_canvas').waitFor({ state: 'attached' });
   await expect(page.locator('#map_canvas')).toBeHidden();
   await expect(page.getByRole('button', { name: 'Pick on map' })).toBeDisabled();
@@ -55,8 +57,7 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
   await expect(map).toBeVisible();
   await expect(map.getByRole('link', { name: 'OpenStreetMap' })).toBeVisible();
   const footprints = map.locator('.leaflet-overlay-pane svg path');
-  const loadPrompt = page.getByText('Click Load satellites to get satellite positions.');
-  await expect(loadPrompt).toBeVisible();
+  await expect(map.getByRole('button', { name: 'Load satellites' })).toBeVisible();
   expect(tleRequests).toBe(0);
 
   await page.getByRole('button', { name: 'Use my location' }).click();
@@ -77,12 +78,20 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
   await expect(page.getByText('Free-space path loss', { exact: true })).toBeVisible();
 
   await page.getByRole('checkbox', { name: 'Aircraft simulation' }).check();
-  await page.getByRole('spinbutton', { name: 'Altitude (ft)' }).fill('28000');
-  await page.getByRole('radio', { name: /Underside/ }).check();
+  await page.getByText('Aircraft position and attitude', { exact: true }).click();
+  const altitude = page.getByRole('spinbutton', { name: 'Altitude (ft)' });
+  await altitude.fill('28000');
+  await altitude.press('Tab');
+  const antenna = page.getByRole('combobox', { name: 'Antenna location' });
+  await expect(antenna.locator('option')).toHaveCount(5);
+  await antenna.selectOption({ label: 'Underside' });
+  await page.getByRole('button', { name: 'Side', exact: true }).click();
+  await expect(page.getByRole('img', { name: 'Side view of the aircraft with the Underside mount highlighted' })).toBeVisible();
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Top view of the aircraft with the Underside mount highlighted' })).toBeVisible();
   await expect(page.getByRole('table', { name: 'Clear satellites by mount over 60 minutes' })).toBeVisible();
   await expect(page.getByText(/blocked by the airframe/)).toBeVisible();
-  await page.getByRole('radio', { name: /Upper left side/ }).check();
+  await antenna.selectOption({ label: 'Upper left side' });
   await expect(page.getByRole('img', { name: 'Top view of the aircraft with the Upper left side mount highlighted' })).toBeVisible();
   await expect(page.getByRole('rowheader', { name: 'Upper left side' })).toBeVisible();
 
@@ -109,7 +118,7 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
 
   const visibility = await page.getByRole('complementary', { name: 'Satellite visibility' }).boundingBox();
   const mapBounds = await map.boundingBox();
-  const location = await page.getByRole('complementary', { name: 'My location' }).boundingBox();
+  const location = await page.getByRole('complementary', { name: 'Simulation settings' }).boundingBox();
   expect(visibility!.x + visibility!.width).toBeLessThanOrEqual(mapBounds!.x);
   expect(mapBounds!.x + mapBounds!.width).toBeLessThanOrEqual(location!.x);
 
@@ -118,12 +127,12 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
   await page.reload();
   await expect(map).toBeVisible();
   await expect(page.getByRole('heading', { name: 'IRIDIUM 106' })).toBeVisible();
-  await expect(loadPrompt).toBeHidden();
+  await expect(loadSatellites).toBeHidden();
   expect(tleRequests).toBe(1);
 
   await page.clock.setFixedTime(new Date('2026-11-26T04:00:00Z'));
   await page.reload();
-  await expect(loadPrompt).toBeVisible();
+  await expect(loadSatellites).toBeVisible();
   await expect(map.locator('.leaflet-marker-icon')).toHaveCount(0);
   expect(tleRequests).toBe(1);
   const refresh = page.waitForResponse('https://celestrak.org/**');
@@ -136,7 +145,7 @@ test('loads satellite data and calculates visibility on a tall map', async ({ pa
   await page.clock.setFixedTime(new Date('2026-11-26T10:00:00Z'));
   await page.reload();
   await expect(map).toBeVisible();
-  await expect(loadPrompt).toBeVisible();
+  await expect(loadSatellites).toBeVisible();
   const failedRefresh = page.waitForEvent('requestfailed', request =>
     request.url().startsWith('https://celestrak.org/')
   );
@@ -165,8 +174,7 @@ test('the Pages build uses the shared TLE and its original fetch time', async ({
   await page.goto('/');
   const load = page.getByRole('button', { name: 'Load satellites' });
   const loaded = page.getByRole('heading', { name: 'IRIDIUM 106' });
-  const prompt = page.getByText('Click Load satellites to get satellite positions.');
-  await expect(prompt).toBeVisible();
+  await expect(load).toBeVisible();
   await load.click();
   await expect(loaded).toBeVisible();
 
@@ -177,7 +185,7 @@ test('the Pages build uses the shared TLE and its original fetch time', async ({
 
   await page.clock.setFixedTime(new Date('2026-11-26T03:00:00Z'));
   await page.reload();
-  await expect(prompt).toBeVisible();
+  await expect(load).toBeVisible();
   const failedRefresh = page.waitForEvent('requestfailed', request =>
     new URL(request.url()).pathname === '/iridium-next-tle.json'
   );
