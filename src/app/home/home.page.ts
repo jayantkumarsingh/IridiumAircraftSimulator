@@ -3,8 +3,11 @@ import { circle as createCircle, icon, map, marker, tileLayer } from 'leaflet';
 import type { Circle, LatLngLiteral, Map as LeafletMap, Marker } from 'leaflet';
 import { Platform, ToastController, LoadingController } from "@ionic/angular";
 import { SatelliteProviderService } from '../services/satellite.provider.service';
+import type { SatelliteNetwork } from '../services/satellite.provider.service';
+import { parseInmarsatCsv } from '../services/gp-csv';
+import type { SatelliteOrbit } from '../services/gp-csv';
 import { firstValueFrom, Subscription } from 'rxjs';
-import { twoline2satrec } from 'satellite.js/dist/io';
+import { json2satrec, twoline2satrec } from 'satellite.js/dist/io';
 import { gstime, propagate } from 'satellite.js/dist/propagation';
 import { degreesLat, degreesLong, ecfToLookAngles, eciToEcf, eciToGeodetic } from 'satellite.js/dist/transforms';
 import type { EcfVec3, GeodeticLocation, SatRec } from 'satellite.js';
@@ -16,6 +19,7 @@ const KILOMETERS_PER_FOOT = 0.0003048;
 const MERCATOR_MARKER_LIMIT = 84;
 const MAP_TILE_SIZE_PX = 256;
 const IRIDIUM_CENTER_FREQUENCY_MHZ = 1621.25;
+const INMARSAT_DOWNLINK_REFERENCE_MHZ = 1542;
 const RADIANS_PER_DEGREE = Math.PI / 180;
 
 interface SatellitePosition {
@@ -39,7 +43,8 @@ interface SatelliteDetails {
 export class HomePage implements OnInit, OnDestroy{
 
   map: LeafletMap;
-  private loadingSatellites = false;
+  loadingSatellites = false;
+  network: SatelliteNetwork = 'iridium';
   private markerTimer: number;
   private markerClicks = new Subscription();
   private tracked: (SatelliteDetails & { marker: Marker })[] = [];
@@ -175,14 +180,50 @@ export class HomePage implements OnInit, OnDestroy{
       this.updateFootprints();
       this.changeDetector.markForCheck();
     }));
-    const cachedTle = this.satDataProvider.getFreshCachedData();
-    if (cachedTle) {
-      void this.loadSatellites(cachedTle);
-    }
+    this.loadFreshSatelliteCache();
     this.changeDetector.markForCheck();
   }
 
-  async loadSatellites(cachedTle?: string) {
+  setNetwork(network: SatelliteNetwork) {
+    if (network === this.network || this.loadingSatellites) {
+      return;
+    }
+    this.clearTrackedSatellites();
+    this.network = network;
+    this.selected = undefined;
+    this.showSatellite = false;
+    this.showAllFootprints = false;
+    this.footprintVisible = false;
+    this.visible = [];
+    this.blocked = [];
+    this.forecast = [];
+    this.mountForecast = [];
+    this.loadFreshSatelliteCache();
+  }
+
+  private loadFreshSatelliteCache() {
+    const cached = this.satDataProvider.getFreshCachedData(this.network);
+    if (cached !== undefined) {
+      void this.loadSatellites(cached);
+    }
+  }
+
+  private parseOrbits(data: string): SatelliteOrbit[] {
+    if (this.network === 'inmarsat') {
+      return parseInmarsatCsv(data).map(record => ({ name: record.OBJECT_NAME, orbit: json2satrec(record) }));
+    }
+    const orbits: SatelliteOrbit[] = [];
+    const lines = data.trim().split(/\r?\n/);
+    for (let index = 0; index + 2 < lines.length; index += 3) {
+      const [name, line1, line2] = lines.slice(index, index + 3);
+      if (line1.startsWith('1 ') && line2.startsWith('2 ')) {
+        orbits.push({ name: name.trim(), orbit: twoline2satrec(line1, line2) });
+      }
+    }
+    return orbits;
+  }
+
+  async loadSatellites(cachedData?: string) {
     if (!this.map || this.loadingSatellites) {
       return;
     }
@@ -190,31 +231,24 @@ export class HomePage implements OnInit, OnDestroy{
     this.loadingSatellites = true;
     let loading: HTMLIonLoadingElement;
     try {
-      let tle = cachedTle;
-      if (tle === undefined) {
+      let data = cachedData;
+      if (data === undefined) {
         loading = await this.loadingCtrl.create({ message: 'Loading satellites…' });
         await loading.present();
 
         const request = this.plt.is('cordova') && this.plt.is('android')
-          ? this.satDataProvider.getDataNative()
-          : this.satDataProvider.getData();
-        tle = await firstValueFrom(request);
+          ? this.satDataProvider.getDataNative(this.network)
+          : this.satDataProvider.getData(this.network);
+        data = await firstValueFrom(request);
       }
       if (this.destroyed) {
         return;
       }
 
-      const lines = tle.trim().split(/\r?\n/);
       const time = new Date();
       const gmst = gstime(time);
       const satellites: SatelliteDetails[] = [];
-      for (let index = 0; index + 2 < lines.length; index += 3) {
-        const [name, line1, line2] = lines.slice(index, index + 3);
-        if (!line1.startsWith('1 ') || !line2.startsWith('2 ')) {
-          continue;
-        }
-
-        const orbit = twoline2satrec(line1, line2);
+      for (const { name, orbit } of this.parseOrbits(data)) {
         const position = this.getPosition(orbit, time, gmst);
         if (position) {
           satellites.push({ name: name.trim(), orbit, position });
@@ -231,16 +265,7 @@ export class HomePage implements OnInit, OnDestroy{
         iconSize: [28, 28],
         className: 'tracker-satellite-marker'
       });
-      window.clearInterval(this.markerTimer);
-      this.markerClicks.unsubscribe();
-      this.markerClicks = new Subscription();
-      for (const { marker } of this.tracked) {
-        marker.remove();
-      }
-      for (const circle of this.footprints.values()) {
-        circle.remove();
-      }
-      this.footprints.clear();
+      this.clearTrackedSatellites();
 
       this.tracked = satellites.map(details => {
         const satelliteMarker = marker(this.markerPosition(details.position.center), {
@@ -269,6 +294,20 @@ export class HomePage implements OnInit, OnDestroy{
         await loading.dismiss();
       }
     }
+  }
+
+  private clearTrackedSatellites() {
+    window.clearInterval(this.markerTimer);
+    this.markerClicks.unsubscribe();
+    this.markerClicks = new Subscription();
+    for (const { marker } of this.tracked) {
+      marker.remove();
+    }
+    for (const circle of this.footprints.values()) {
+      circle.remove();
+    }
+    this.footprints.clear();
+    this.tracked = [];
   }
 
   private updateMarkers() {
@@ -432,13 +471,14 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   private getLook(position: SatellitePosition) {
+    const referenceMHz = this.network === 'iridium' ? IRIDIUM_CENTER_FREQUENCY_MHZ : INMARSAT_DOWNLINK_REFERENCE_MHZ;
     const look = ecfToLookAngles(this.observer, position.earthFixed);
     return {
       elevation: look.elevation / RADIANS_PER_DEGREE,
       azimuth: look.azimuth / RADIANS_PER_DEGREE,
       range: look.rangeSat,
       pathLossDb: look.elevation >= 0 && look.rangeSat > 0
-        ? 32.44 + 20 * Math.log10(IRIDIUM_CENTER_FREQUENCY_MHZ) + 20 * Math.log10(look.rangeSat)
+        ? 32.44 + 20 * Math.log10(referenceMHz) + 20 * Math.log10(look.rangeSat)
         : null
     };
   }

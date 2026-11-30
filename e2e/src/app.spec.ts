@@ -20,6 +20,54 @@ const tle = [
   '2 41918  86.3985  21.0449 0002171  98.6342 261.5100 14.34217740516333',
 ].join('\r\n');
 
+const gpHeader = 'OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,NORAD_CAT_ID,ELEMENT_SET_NO,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT';
+const gpRow = (name: string, id: number, anomaly: number) =>
+  [name, '', '2026-11-25T22:00:00.000000', '1.0027', '0.0002', '0.02', '44', '15', anomaly, id, '999', '0', '0', '0'].join(',');
+const inmarsatCsv = [gpHeader, gpRow('INMARSAT 4-F3', 33278, 20), gpRow('INMARSAT 5-F1', 39476, 40)].join('\n');
+const alphasatCsv = [gpHeader, gpRow('ALPHASAT', 39215, 170)].join('\n');
+
+test('switches L-band networks with independent caches and excludes Ka-band spacecraft', async ({ page }) => {
+  await page.context().grantPermissions(['geolocation']);
+  // Position the observer near the simulated Inmarsat-4 F3 subpoint.
+  await page.context().setGeolocation({ latitude: 0.019, longitude: 44.122 });
+  await page.clock.setFixedTime(new Date('2026-11-25T22:00:00Z'));
+  const requested: string[] = [];
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+  await page.route('https://celestrak.org/**', route => {
+    const { searchParams } = new URL(route.request().url());
+    requested.push(searchParams.get('FORMAT')!);
+    const body = searchParams.has('GROUP') ? tle : searchParams.has('CATNR') ? alphasatCsv : inmarsatCsv;
+    return route.fulfill({ body, headers: { 'access-control-allow-origin': '*' } });
+  });
+  await page.goto('/');
+  const load = page.getByRole('button', { name: 'Load satellites' });
+  const network = page.getByRole('combobox', { name: 'Satellite network' });
+  const markers = page.locator('#map_canvas .tracker-satellite-marker');
+  await page.getByRole('button', { name: 'Use my location' }).click();
+  await expect(page.getByText('Device location', { exact: false })).toBeVisible();
+  await load.click();
+  await expect(page.getByRole('heading', { name: 'IRIDIUM 106' })).toBeVisible();
+  await network.selectOption('inmarsat');
+  await expect(markers).toHaveCount(0);
+  await load.click();
+  await expect(page.getByRole('heading', { name: 'INMARSAT 4-F3' })).toBeVisible();
+  await expect(markers).toHaveCount(2);
+  await expect(page.locator('.tracker-satellite-marker[title="INMARSAT 5-F1"]')).toHaveCount(0);
+  await expect(page.locator('.tracker-satellite-marker[title="ALPHASAT"]')).toHaveCount(1);
+  await expect(page.getByText(/1,542 MHz reference downlink/)).toBeVisible();
+  await expect(page.getByText('Device location', { exact: false })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Next 60 minutes' })).toBeVisible();
+  await expect(page.getByText(/Estimated free-space path loss/)).toContainText('187.3 dB');
+  await page.getByRole('checkbox', { name: 'Aircraft simulation' }).check();
+  await page.getByRole('combobox', { name: 'Antenna location' }).selectOption({ label: 'Underside' });
+  await expect(page.getByText(/1 blocked by the airframe/)).toBeVisible();
+  await network.selectOption('iridium');
+  await expect(page.getByRole('heading', { name: 'IRIDIUM 106' })).toBeVisible();
+  await network.selectOption('inmarsat');
+  await expect(page.getByRole('heading', { name: 'INMARSAT 4-F3' })).toBeVisible();
+  expect(requested.sort()).toEqual(['CSV', 'CSV', 'tle']);
+});
+
 test('loads satellite data and calculates visibility on a tall map', async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1220 });
   await page.context().grantPermissions(['geolocation']);
@@ -163,7 +211,8 @@ test('the Pages build uses the shared TLE and its original fetch time', async ({
   await page.route('https://tile.openstreetmap.org/**', route => route.abort());
   const response = await page.request.get('/');
   const html = (await response.text()).replace('</head>',
-    '<meta name="tle-cache" content="iridium-next-tle.json"></head>');
+    '<meta name="tle-cache" content="iridium-next-tle.json">' +
+    '<meta name="inmarsat-gp-cache" content="inmarsat-l-gp.json"></head>');
   await page.route(url => url.pathname === '/' || url.pathname === '/home',
     route => route.fulfill({ contentType: 'text/html', body: html })
   );
@@ -192,5 +241,11 @@ test('the Pages build uses the shared TLE and its original fetch time', async ({
   await load.click();
   await failedRefresh;
   await expect(loaded).toBeVisible();
+  await page.route('/inmarsat-l-gp.json', route =>
+    route.fulfill({ json: { csv: inmarsatCsv, fetchedAt: Date.parse('2026-11-26T03:00:00Z') } })
+  );
+  await page.getByRole('combobox', { name: 'Satellite network' }).selectOption('inmarsat');
+  await load.click();
+  await expect(page.getByRole('heading', { name: 'INMARSAT 4-F3' })).toBeVisible();
   expect(directRequests).toBe(0);
 });
