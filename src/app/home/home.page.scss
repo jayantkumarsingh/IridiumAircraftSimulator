@@ -240,7 +240,9 @@
   font-weight: 650;
 }
 
-.aircraft-mounts select {
+.satellite-network { display: block; margin-bottom: 12px; font-size: 0.85rem; font-weight: 650; }
+
+.aircraft-mounts select, .satellite-network select {
   width: 100%;
   margin-top: 8px;
   padding: 6px;

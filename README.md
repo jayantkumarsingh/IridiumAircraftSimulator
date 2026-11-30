@@ -50,6 +50,14 @@ Load satellites, then set an observer position with **Pick on map** or **Use my 
 
 The simulation holds the aircraft position and attitude fixed while the satellites move. It models geometric blockage with simplified fuselage, wing, and tail volumes. Antenna radiation patterns and RF effects are outside this model.
 
+## Viasat / Inmarsat L-band
+
+In **Simulation settings**, choose **Viasat / Inmarsat (L-band)**, then select **Load satellites** if the network is not already cached. The selector switches the markers, Sky View, and forecast while retaining your observer and aircraft settings.
+
+This mode tracks Inmarsat-4 F1 through F3, Alphasat, and Inmarsat-6 F1 from CelesTrak GP CSV. It models geometric visibility and airframe blockage. The estimated free-space path loss uses a representative 1,542 MHz downlink. Service availability also depends on beam coverage and terminal compatibility.
+
+GitHub Pages serves an independently cached snapshot for this network. Local and Android builds fetch the Inmarsat records and Alphasat GP CSV from CelesTrak.
+
 ## Mathematics
 
 The simulator propagates the loaded satellite orbits, calculates their directions from the observer, and checks those directions against the selected antenna mount. Orbital and observer distances are in kilometers, airframe dimensions are in meters, and aircraft altitude is entered in feet. Displayed angles are in degrees. Trigonometric functions use radians, with $a_\mathrm{rad}=a_\mathrm{deg}\pi/180$.

@@ -160,7 +160,7 @@
               <h3>Orbit data</h3>
               <dl class="readings">
                 <dt>NORAD ID</dt><dd>{{ item.orbit.satnum }}</dd>
-                <dt>TLE epoch</dt><dd>{{ epoch | date:'yyyy-MM-dd HH:mm':'UTC' }} UTC</dd>
+                <dt>Orbit epoch</dt><dd>{{ epoch | date:'yyyy-MM-dd HH:mm':'UTC' }} UTC</dd>
               </dl>
             </div>
           </aside>
@@ -183,6 +183,16 @@
           (click)="toggleLocationPanel()">&times;</button>
         </header>
         <div class="panel-body">
+          <label class="satellite-network">
+            Satellite network
+            <select [ngModel]="network" (ngModelChange)="setNetwork($event)" [disabled]="loadingSatellites">
+              <option value="iridium">Iridium NEXT (L-band)</option>
+              <option value="inmarsat">Viasat / Inmarsat (L-band)</option>
+            </select>
+          </label>
+          @if (network === 'inmarsat') {
+            <p class="muted">Geometric visibility only. Path loss uses a 1,542 MHz reference downlink.</p>
+          }
           <div class="location-actions">
             <button class="location-button" type="button" [disabled]="locating || !map" (click)="useLocation()">
               {{ locating ? 'Finding location…' : locationSource === 'device' ? 'Update my location' : 'Use my location' }}

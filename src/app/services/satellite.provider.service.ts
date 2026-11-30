@@ -1,10 +1,14 @@
 ﻿import { HttpClient } from '@angular/common/http';
 import { DOCUMENT, inject, Injectable } from '@angular/core';
-import { catchError, defer, map, Observable, of } from 'rxjs';
+import { catchError, defer, forkJoin, map, Observable, of } from 'rxjs';
 import { HttpNativeService } from './http-native.service';
+import { mergeInmarsatCsv, parseInmarsatCsv } from './gp-csv';
 
-interface CachedTle {
-  tle: string;
+export type SatelliteNetwork = 'iridium' | 'inmarsat';
+
+interface CachedData {
+  tle?: string;
+  csv?: string;
   fetchedAt: number;
 }
 
@@ -12,62 +16,71 @@ interface CachedTle {
 export class SatelliteProviderService {
   private readonly document = inject(DOCUMENT);
   private readonly url = 'https://celestrak.org/NORAD/elements/gp.php?GROUP=iridium-NEXT&FORMAT=tle';
-  private readonly cacheKey = 'iridium-next-tle';
+  private readonly inmarsatUrls = [
+    'https://celestrak.org/NORAD/elements/gp.php?NAME=INMARSAT&FORMAT=CSV',
+    'https://celestrak.org/NORAD/elements/gp.php?CATNR=39215&FORMAT=CSV'
+  ];
   private readonly maxCacheAgeMs = 6 * 60 * 60 * 1000;
 
   constructor(private http: HttpClient, private nativeHttp: HttpNativeService) {}
 
-  getData() {
-    const sharedFile = this.document.querySelector<HTMLMetaElement>('meta[name="tle-cache"]')?.content;
-    if (sharedFile) {
-      const url = new URL(sharedFile, this.document.baseURI).href;
-      return this.load(this.http.get<CachedTle>(url));
+  getData(network: SatelliteNetwork = 'iridium') {
+    const meta = network === 'iridium' ? 'tle-cache' : 'inmarsat-gp-cache';
+    const sharedFile = this.document.querySelector<HTMLMetaElement>('meta[name="' + meta + '"]')?.content;
+    const request = sharedFile
+      ? this.http.get<CachedData>(new URL(sharedFile, this.document.baseURI).href)
+      : this.download(network, url => this.http.get(url, { responseType: 'text' }));
+    return this.load(network, request);
+  }
+
+  getDataNative(network: SatelliteNetwork = 'iridium') {
+    return this.load(network, this.download(network, url => this.nativeHttp.get(url)));
+  }
+
+  getFreshCachedData(network: SatelliteNetwork = 'iridium'): string | undefined {
+    const cached = this.readCache(network);
+    return cached && Date.now() - cached.fetchedAt < this.maxCacheAgeMs ? this.readData(network, cached) : undefined;
+  }
+
+  private download(network: SatelliteNetwork, getText: (url: string) => Observable<string>): Observable<CachedData> {
+    if (network === 'iridium') {
+      return getText(this.url).pipe(map(tle => ({ tle, fetchedAt: Date.now() })));
     }
-    return this.load(this.withFetchTime(this.http.get(this.url, { responseType: 'text' })));
+    return defer(() => forkJoin(this.inmarsatUrls.map(getText))).pipe(
+      map(([inmarsat, alphasat]) => ({ csv: mergeInmarsatCsv(inmarsat, alphasat), fetchedAt: Date.now() }))
+    );
   }
 
-  getDataNative() {
-    return this.load(this.withFetchTime(this.nativeHttp.get(this.url)));
+  private cacheKey(network: SatelliteNetwork): string {
+    return network === 'iridium' ? 'iridium-next-tle' : 'inmarsat-l-gp';
   }
 
-  getFreshCachedData(): string | undefined {
-    return this.freshTle(this.readCache());
-  }
-
-  private freshTle(cached: CachedTle | undefined): string | undefined {
-    return cached && Date.now() - cached.fetchedAt < this.maxCacheAgeMs ? cached.tle : undefined;
-  }
-
-  private withFetchTime(request: Observable<string>): Observable<CachedTle> {
-    return request.pipe(map(tle => ({ tle, fetchedAt: Date.now() })));
-  }
-
-  private load(request: Observable<CachedTle>): Observable<string> {
+  private load(network: SatelliteNetwork, request: Observable<CachedData>): Observable<string> {
     return defer(() => {
-      const cached = this.readCache();
-      const fresh = this.freshTle(cached);
-      if (fresh) {
-        return of(fresh);
+      const cached = this.readCache(network);
+      const cachedData = this.readData(network, cached);
+      if (cachedData && cached && Date.now() - cached.fetchedAt < this.maxCacheAgeMs) {
+        return of(cachedData);
       }
-
       return request.pipe(
         map(entry => {
-          if (!this.isValidCacheEntry(entry)) {
-            throw new Error('The satellite feed did not return valid TLE data.');
+          const data = this.readData(network, entry);
+          if (!data) {
+            throw new Error('The satellite feed did not return valid orbital data.');
           }
-          if (cached && cached.fetchedAt > entry.fetchedAt) {
-            return cached.tle;
+          if (cachedData && cached && cached.fetchedAt > entry.fetchedAt) {
+            return cachedData;
           }
           try {
-            localStorage.setItem(this.cacheKey, JSON.stringify(entry));
+            localStorage.setItem(this.cacheKey(network), JSON.stringify(entry));
           } catch {
             // The download still works when local storage is unavailable.
           }
-          return entry.tle;
+          return data;
         }),
         catchError(error => {
-          if (cached) {
-            return of(cached.tle);
+          if (cachedData) {
+            return of(cachedData);
           }
           throw error;
         })
@@ -75,21 +88,22 @@ export class SatelliteProviderService {
     });
   }
 
-  private readCache(): CachedTle | undefined {
+  private readCache(network: SatelliteNetwork): CachedData | undefined {
     try {
-      const entry: CachedTle | null = JSON.parse(localStorage.getItem(this.cacheKey) ?? 'null');
-      if (this.isValidCacheEntry(entry)) {
-        return entry;
-      }
+      return JSON.parse(localStorage.getItem(this.cacheKey(network)) ?? 'null') ?? undefined;
     } catch {
-      // An unreadable cache is treated as a cache miss.
+      return undefined;
     }
-    return undefined;
   }
 
-  private isValidCacheEntry(entry: CachedTle | null): entry is CachedTle {
-    return !!entry && Number.isFinite(entry.fetchedAt) && entry.fetchedAt <= Date.now() &&
-      typeof entry.tle === 'string' && this.hasTle(entry.tle);
+  private readData(network: SatelliteNetwork, entry?: CachedData): string | undefined {
+    if (!entry || !Number.isFinite(entry.fetchedAt) || entry.fetchedAt > Date.now()) {
+      return undefined;
+    }
+    if (network === 'iridium') {
+      return typeof entry.tle === 'string' && this.hasTle(entry.tle) ? entry.tle : undefined;
+    }
+    return typeof entry.csv === 'string' && parseInmarsatCsv(entry.csv).length ? entry.csv : undefined;
   }
 
   private hasTle(tle: string): boolean {

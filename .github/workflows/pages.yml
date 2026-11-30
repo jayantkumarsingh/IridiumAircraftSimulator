@@ -41,6 +41,27 @@ jobs:
           writeFileSync('www/iridium-next-tle.json', JSON.stringify({ tle, fetchedAt: Date.now() }));
           NODE
           sed -i 's|</head>|<meta name="tle-cache" content="iridium-next-tle.json"></head>|' www/index.html
+      - name: Publish shared Inmarsat L-band GP cache
+        run: |
+          curl --fail --silent --show-error --compressed --max-time 30 \
+            'https://celestrak.org/NORAD/elements/gp.php?NAME=INMARSAT&FORMAT=CSV' \
+            --output "$RUNNER_TEMP/inmarsat.csv"
+          curl --fail --silent --show-error --compressed --max-time 30 \
+            'https://celestrak.org/NORAD/elements/gp.php?CATNR=39215&FORMAT=CSV' \
+            --output "$RUNNER_TEMP/alphasat.csv"
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from 'node:fs';
+          import { mergeInmarsatCsv, parseInmarsatCsv } from './src/app/services/gp-csv.ts';
+
+          const read = name => readFileSync(process.env.RUNNER_TEMP + '/' + name, 'utf8');
+          const csv = mergeInmarsatCsv(read('inmarsat.csv'), read('alphasat.csv'));
+          const records = parseInmarsatCsv(csv);
+          if (!records.some(({ NORAD_CAT_ID }) => NORAD_CAT_ID === '39215') || records.length < 2) {
+            throw new Error('CelesTrak did not return usable Inmarsat L-band orbit records.');
+          }
+          writeFileSync('www/inmarsat-l-gp.json', JSON.stringify({ csv, fetchedAt: Date.now() }));
+          NODE
+          sed -i 's|</head>|<meta name="inmarsat-gp-cache" content="inmarsat-l-gp.json"></head>|' www/index.html
       - run: cp www/index.html www/404.html
       - uses: actions/upload-pages-artifact@v4
         with:
