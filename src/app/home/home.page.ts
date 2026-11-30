@@ -52,13 +52,24 @@ export class HomePage implements OnInit, OnDestroy{
   skyHeadingUp = true;
   readonly mounts = mounts;
   mountIndex = 0;
+  airframePreviewView: 'top' | 'side' = 'top';
   private aircraftPreview?: HTMLCanvasElement;
   @ViewChild('airframePreview') set airframePreview(element: ElementRef<HTMLCanvasElement> | undefined) {
     this.aircraftPreview = element?.nativeElement;
+    this.redrawAirframe();
+  }
+
+  setAirframePreviewView(view: 'top' | 'side') {
+    this.airframePreviewView = view;
+    this.redrawAirframe();
+  }
+
+  private redrawAirframe() {
     if (this.aircraftPreview) {
-      drawAirframe(this.aircraftPreview, this.mountIndex);
+      drawAirframe(this.aircraftPreview, this.mountIndex, this.airframePreviewView);
     }
   }
+
   readonly aircraftControls = [
     { key: 'altitudeFeet', label: 'Altitude (ft)', min: 0, max: 65617, step: 1 },
     { key: 'heading', label: 'Heading (° true)', min: 0, max: 359, step: 1 },
@@ -391,9 +402,7 @@ export class HomePage implements OnInit, OnDestroy{
 
   setMount(index: number) {
     this.mountIndex = index;
-    if (this.aircraftPreview) {
-      drawAirframe(this.aircraftPreview, index);
-    }
+    this.redrawAirframe();
     this.refreshVisibility();
     this.refreshForecast();
   }

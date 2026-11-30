@@ -16,7 +16,7 @@ const airframe: readonly { center: Vector; radii: Vector }[] = [
   { center: [-14, 0, -2.5], radii: [2.6, 0.35, 2.7] } // Vertical tail
 ];
 
-export function drawAirframe(canvas: HTMLCanvasElement, selectedMount: number) {
+export function drawAirframe(canvas: HTMLCanvasElement, selectedMount: number, view: 'top' | 'side' = 'top') {
   const context = canvas.getContext('2d');
   if (!context) {
     return;
@@ -26,24 +26,38 @@ export function drawAirframe(canvas: HTMLCanvasElement, selectedMount: number) {
   context.clearRect(0, 0, canvas.width, canvas.height);
   context.save();
   context.scale(scale, scale);
-  context.fillStyle = '#48718a';
-  context.fill(new Path2D('M195 213 L151 248 L151 257 L210 243 L269 257 L269 248 L225 213 Z'));
-  context.fillStyle = '#648da7';
-  context.fill(new Path2D('M197 122 L55 185 L54 198 L199 169 L221 169 L366 198 L365 185 L223 122 Z'));
-  context.fillStyle = '#b4cfdf';
-  context.fill(new Path2D('M210 39 Q193 52 193 85 L193 178 Q195 223 210 256 Q225 223 227 178 L227 85 Q227 52 210 39 Z'));
-  context.fillStyle = '#23485e';
-  context.fill(new Path2D('M198 71 Q210 58 222 71 L221 78 Q210 70 199 78 Z'));
+  const sideScale = 380 / (2 * airframe[0].radii[0]);
+  const sideX = (forward: number) => 210 + forward * sideScale;
+  const sideY = (down: number) => 164 + down * sideScale;
+  if (view === 'top') {
+    context.fillStyle = '#48718a';
+    context.fill(new Path2D('M195 213 L151 248 L151 257 L210 243 L269 257 L269 248 L225 213 Z'));
+    context.fillStyle = '#648da7';
+    context.fill(new Path2D('M197 122 L55 185 L54 198 L199 169 L221 169 L366 198 L365 185 L223 122 Z'));
+    context.fillStyle = '#b4cfdf';
+    context.fill(new Path2D('M210 39 Q193 52 193 85 L193 178 Q195 223 210 256 Q225 223 227 178 L227 85 Q227 52 210 39 Z'));
+    context.fillStyle = '#23485e';
+    context.fill(new Path2D('M198 71 Q210 58 222 71 L221 78 Q210 70 199 78 Z'));
+  } else {
+    const colors = ['#b4cfdf', '#648da7', '#48718a', '#23485e'];
+    for (const index of [3, 2, 0, 1]) {
+      const { center, radii } = airframe[index];
+      context.fillStyle = colors[index];
+      context.beginPath();
+      context.ellipse(sideX(center[0]), sideY(center[2]), radii[0] * sideScale, radii[2] * sideScale, 0, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
   context.font = '600 19px system-ui, sans-serif';
   context.textAlign = 'center';
   context.fillStyle = '#a6c2d2';
-  context.fillText('Nose', 210, 27);
+  context.fillText('Nose', view === 'top' ? 210 : 380, 27);
 
   mounts.forEach(({ position: [forward, right, down] }, index) => {
     const selected = index === selectedMount;
     const underside = down > 0;
-    const x = 210 + right * 8.5;
-    const y = 147 - forward * 6;
+    const x = view === 'top' ? 210 + right * 8.5 : sideX(forward);
+    const y = view === 'top' ? 147 - forward * 6 : sideY(down);
     context.setLineDash(underside ? [3, 2] : []);
     context.beginPath();
     context.arc(x, y, selected ? 10 : 5, 0, Math.PI * 2);

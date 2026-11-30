@@ -36,7 +36,7 @@ Angular 22 requires TypeScript 6.0.x. The browser and Android apps use Leaflet w
    npm.cmd exec -- ng serve
    ```
 
-   Open http://localhost:4200. Click **Load satellites**, then use **My location** or **Pick on map** to set the observer location. Press `Ctrl+C` to stop the preview.
+   Open http://localhost:4200. Click **Load satellites**, then use **Use my location** or **Pick on map** to set the observer location. Press `Ctrl+C` to stop the preview.
 
    Click a satellite to see its details and footprint. Use **Show all footprints** to overlay coverage for every loaded satellite. **Hide all footprints** returns to the selected satellite’s footprint if it was visible. Click an empty spot on the map to clear the overlays. The **Minimum elevation** slider adjusts every footprint’s radius.
 
@@ -46,7 +46,7 @@ The map automatically loads CelesTrak data saved in the past six hours. If the c
 
 On GitHub Pages, **Load satellites** downloads a shared TLE file from the site. The deployment workflow fetches it from CelesTrak on each deployment and is scheduled to run every six hours. The browser keeps a copy for offline use and measures its age from the workflow's fetch time. The local preview and Android app fetch directly from CelesTrak.
 
-Load satellites, then set an observer position with **Pick on map** or **Use my location**. Enable **Aircraft simulation** in the location panel and enter altitude in feet, true heading, pitch, and bank. Choose an antenna location using the labeled top view to see which satellites the generic airframe blocks. The comparison table shows the minimum and average clear satellite count for each mount across the 60-minute forecast.
+Load satellites, then set an observer position with **Pick on map** or **Use my location**. Enable **Aircraft simulation** in **Simulation settings**, then expand **Aircraft position and attitude** to enter altitude in feet, true heading, pitch, and bank. Choose a preset from **Antenna location** and use the **Top** and **Side** previews to see where it sits on the generic airframe. The comparison table shows the minimum and average clear satellite count for each mount across the 60-minute forecast.
 
 The simulation holds the aircraft position and attitude fixed while the satellites move. It models geometric blockage with simplified fuselage, wing, and tail volumes. Antenna radiation patterns and RF effects are outside this model.
 

@@ -1,3 +1,42 @@
+.toolbar-actions {
+  gap: 6px;
+  margin-inline-end: 12px;
+}
+
+.toolbar-actions ion-button {
+  --background: #243c4d;
+  --background-hover: #a9def4;
+  --background-hover-opacity: 0.18;
+  --border-color: #668c9f;
+  --border-radius: 6px;
+  --border-width: 1px;
+  --color: #e4edf5;
+  --padding-start: 10px;
+  --padding-end: 10px;
+  min-height: 36px;
+  margin-inline: 0;
+  font-size: 0.82rem;
+  font-weight: 650;
+  text-transform: none;
+}
+
+.toolbar-actions ion-button[aria-expanded="true"],
+.toolbar-actions ion-button[aria-pressed="true"] {
+  --background: #a9def4;
+  --border-color: #a9def4;
+  --color: #102431;
+}
+
+.toolbar-actions ion-button::part(native):focus-visible {
+  outline: 2px solid #e4edf5;
+  outline-offset: -4px;
+}
+
+.toolbar-actions ion-button[aria-expanded="true"]::part(native):focus-visible,
+.toolbar-actions ion-button[aria-pressed="true"]::part(native):focus-visible {
+  outline-color: #102431;
+}
+
 .tracker-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -28,9 +67,23 @@
 
 #map_canvas {
   grid-area: map;
+  position: relative;
   isolation: isolate;
   width: 100%;
   min-height: 0;
+}
+
+.map-load-button {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 800;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  min-height: 44px;
+  font-size: 0.95rem;
+  box-shadow: 0 2px 8px #10243155;
 }
 
 .location-panel { grid-area: location; }
@@ -133,6 +186,36 @@
   font-size: 0.78rem;
 }
 
+.aircraft-preview-card, .aircraft-section, .aircraft-mounts {
+  margin: 12px 0;
+}
+
+.aircraft-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.aircraft-preview-header h3 { margin: 0; }
+.preview-views { display: flex; gap: 2px; }
+.preview-views button {
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.preview-views button[aria-pressed="true"] { background: #294252; }
+
+.aircraft-section {
+  padding: 10px 0;
+  border-block-start: 1px solid #294252;
+}
+.aircraft-section summary { cursor: pointer; font-size: 0.85rem; font-weight: 650; }
+
 .aircraft-controls input {
   display: block;
   width: 100%;
@@ -157,24 +240,16 @@
   font-weight: 650;
 }
 
-.aircraft-mount-option {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 2px 7px;
-  align-items: center;
-  margin-top: 4px;
+.aircraft-mounts select {
+  width: 100%;
+  margin-top: 8px;
   padding: 6px;
+  border: 1px solid #668c9f;
   border-radius: 4px;
-  font-size: 0.8rem;
+  color: inherit;
+  background: #102431;
+  font-size: 0.85rem;
   cursor: pointer;
-}
-
-.aircraft-mount-option input { accent-color: #ff927b; }
-
-.aircraft-mount-option small {
-  grid-column: 2;
-  color: #adbfcd;
-  line-height: 1.25;
 }
 .airframe-preview { display: block; width: 100%; height: auto; background: #102431; border-radius: 6px; }
 
@@ -284,8 +359,8 @@ input[type="range"] { width: 100%; accent-color: #71cdee; }
 }
 
 @media (max-width: 500px) {
-  ion-toolbar ion-title { display: none; }
-  ion-buttons {
+  .with-toolbar-actions ion-title { display: none; }
+  .toolbar-actions {
     justify-content: center;
     flex-wrap: wrap;
     margin-inline: auto;
