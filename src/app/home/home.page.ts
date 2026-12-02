@@ -1,6 +1,6 @@
 import { ChangeDetectorRef, Component, ElementRef, NgZone, OnDestroy, OnInit, ViewChild } from '@angular/core';
-import { circle as createCircle, icon, map, marker, tileLayer } from 'leaflet';
-import type { Circle, LatLngLiteral, Map as LeafletMap, Marker } from 'leaflet';
+import { circle as createCircle, divIcon, icon, map, marker, polyline, tileLayer } from 'leaflet';
+import type { Circle, LatLngLiteral, Map as LeafletMap, Marker, Polyline } from 'leaflet';
 import { Platform, ToastController, LoadingController } from "@ionic/angular";
 import { SatelliteProviderService } from '../services/satellite.provider.service';
 import type { SatelliteNetwork } from '../services/satellite.provider.service';
@@ -12,6 +12,8 @@ import { gstime, propagate } from 'satellite.js/dist/propagation';
 import { degreesLat, degreesLong, ecfToLookAngles, eciToEcf, eciToGeodetic } from 'satellite.js/dist/transforms';
 import type { EcfVec3, GeodeticLocation, SatRec } from 'satellite.js';
 import { bodyDirection, drawAirframe, isBlocked, mounts } from './airframe';
+import { parseFlightTrack } from './flight-track';
+import type { FlightPosition, FlightTrack } from './flight-track';
 
 
 const EARTH_RADIUS_KM = 6371;
@@ -52,8 +54,43 @@ export class HomePage implements OnInit, OnDestroy{
   showSatellite = false;
   showLocation = true;
   minimumElevation = 20;
-  observer: GeodeticLocation;
-  aircraftMode = false;
+  private manualObserver: GeodeticLocation;
+  private manualAircraftMode = false;
+  flightTrack?: FlightTrack;
+  flightFilename = '';
+  flightError = '';
+  importingFlight = false;
+  flightTime = 0;
+  playbackSpeed = 1;
+  flightPosition?: FlightPosition;
+  private flightRoute?: Polyline;
+  private flightMarker?: Marker;
+  private playbackTimer?: number;
+  private loadedOrbits: SatelliteOrbit[] = [];
+
+  get observer(): GeodeticLocation {
+    return this.flightPosition ? this.flightObserver(this.flightPosition) : this.manualObserver;
+  }
+
+  set observer(position: GeodeticLocation) {
+    this.manualObserver = position;
+  }
+
+  get aircraftMode() {
+    return !!this.flightPosition || this.manualAircraftMode;
+  }
+
+  get aircraftHeading() {
+    return this.flightPosition?.heading ?? this.aircraft.heading;
+  }
+
+  get playingFlight() {
+    return this.playbackTimer !== undefined;
+  }
+
+  get forecastEndMinute() {
+    return this.forecast.at(-1)?.minute ?? 0;
+  }
   skyHeadingUp = true;
   readonly mounts = mounts;
   mountIndex = 0;
@@ -115,10 +152,134 @@ export class HomePage implements OnInit, OnDestroy{
   }
   ngOnDestroy() {
     this.destroyed = true;
+    this.pauseFlight();
     this.mapResizeObserver?.disconnect();
     this.map?.remove();
     this.markerClicks.unsubscribe();
     window.clearInterval(this.markerTimer);
+  }
+
+  async importFlight(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.importingFlight || this.loadingSatellites || !this.map) {
+      return;
+    }
+    this.importingFlight = true;
+    this.flightError = '';
+    try {
+      const track = parseFlightTrack(await file.text());
+      if (this.destroyed) {
+        return;
+      }
+      this.clearFlightLayers();
+      window.clearInterval(this.markerTimer);
+      this.flightTrack = track;
+      this.flightFilename = file.name;
+      this.pickingLocation = false;
+      this.locationMarker?.setOpacity(0);
+      let longitude = track.samples[0].lng;
+      const route = track.samples.map(sample => {
+        longitude = this.nearestLongitude(sample.lng, longitude);
+        return { lat: sample.lat, lng: longitude };
+      });
+      this.flightRoute = polyline(route, { color: '#39b6dc', weight: 4, interactive: false }).addTo(this.map);
+      this.map.fitBounds(this.flightRoute.getBounds(), { padding: [36, 36], maxZoom: 10 });
+      this.seekFlight(track.start);
+      if (!this.loadedOrbits.length) {
+        await this.loadSatellites();
+      }
+    } catch (error) {
+      this.flightError = error instanceof Error ? error.message : 'Unable to read the KML file.';
+    } finally {
+      this.importingFlight = false;
+      this.changeDetector.markForCheck();
+    }
+  }
+
+  seekFlight(timestamp: number) {
+    const track = this.flightTrack;
+    this.flightTime = Math.max(track.start, Math.min(track.end, timestamp));
+    this.flightPosition = track.positionAt(this.flightTime);
+    const { lat, lng, heading } = this.flightPosition;
+    const position = this.markerPosition({ lat, lng: this.nearestLongitude(lng, this.map.getCenter().lng) });
+    if (!this.flightMarker) {
+      this.flightMarker = marker(position, {
+        icon: divIcon({
+          className: 'flight-aircraft-marker',
+          html: '<span aria-hidden="true" style="display:block; width:100%; height:100%; ' +
+            'background:#343a40; transform:rotate(var(--flight-heading, 0deg)); ' +
+            'clip-path:polygon(50% 0,57% 12%,57% 36%,100% 65%,100% 77%,57% 61%,57% 81%,' +
+            '74% 92%,74% 100%,50% 92%,26% 100%,26% 92%,43% 81%,43% 61%,0 77%,0 65%,43% 36%,43% 12%);"></span>',
+          iconSize: [32, 32]
+        }),
+        title: 'Replay aircraft',
+        interactive: false,
+        keyboard: false,
+        zIndexOffset: 1000
+      }).addTo(this.map);
+    }
+    this.flightMarker.setLatLng(position);
+    this.flightMarker.getElement()?.style.setProperty('--flight-heading', heading + 'deg');
+    this.updateMarkers(new Date(this.flightTime), true);
+  }
+
+  toggleFlightPlayback() {
+    if (this.playingFlight) {
+      this.pauseFlight();
+      return;
+    }
+    if (this.flightTime === this.flightTrack.end) {
+      this.seekFlight(this.flightTrack.start);
+    }
+    let lastFrame = performance.now();
+    this.playbackTimer = window.setInterval(() => {
+      const now = performance.now();
+      this.seekFlight(this.flightTime + (now - lastFrame) * this.playbackSpeed);
+      lastFrame = now;
+      if (this.flightTime === this.flightTrack.end) {
+        this.pauseFlight();
+      }
+    }, 250);
+  }
+
+  closeFlight() {
+    this.clearFlightLayers();
+    this.flightTrack = undefined;
+    this.flightPosition = undefined;
+    this.flightError = '';
+    this.locationMarker?.setOpacity(1);
+    if (this.loadedOrbits.length) {
+      this.renderSatellites();
+    }
+    if (!this.observer) {
+      this.visible = [];
+      this.blocked = [];
+      this.forecast = [];
+      this.mountForecast = [];
+    }
+  }
+
+  private pauseFlight() {
+    window.clearInterval(this.playbackTimer);
+    this.playbackTimer = undefined;
+  }
+
+  private clearFlightLayers() {
+    this.pauseFlight();
+    this.flightRoute?.remove();
+    this.flightRoute = undefined;
+    this.flightMarker?.remove();
+    this.flightMarker = undefined;
+  }
+
+  private nearestLongitude(longitude: number, reference: number): number {
+    return longitude + 360 * Math.round((reference - longitude) / 360);
+  }
+
+  private flightObserver(position: FlightPosition): GeodeticLocation {
+    return { latitude: position.lat * RADIANS_PER_DEGREE, longitude: position.lng * RADIANS_PER_DEGREE,
+      height: position.altitudeMeters / 1000 };
   }
 
   private getPosition(orbit: SatRec, time: Date, gmst: number): SatellitePosition | undefined {
@@ -189,6 +350,7 @@ export class HomePage implements OnInit, OnDestroy{
       return;
     }
     this.clearTrackedSatellites();
+    this.loadedOrbits = [];
     this.network = network;
     this.selected = undefined;
     this.showSatellite = false;
@@ -245,46 +407,16 @@ export class HomePage implements OnInit, OnDestroy{
         return;
       }
 
-      const time = new Date();
-      const gmst = gstime(time);
-      const satellites: SatelliteDetails[] = [];
-      for (const { name, orbit } of this.parseOrbits(data)) {
-        const position = this.getPosition(orbit, time, gmst);
-        if (position) {
-          satellites.push({ name: name.trim(), orbit, position });
-        }
-      }
-
-      if (satellites.length === 0) {
+      const orbits = this.parseOrbits(data);
+      if (!orbits.length) {
         await this.showToast('No satellite positions were available.');
         return;
       }
-
-      const satelliteIcon = icon({
-        iconUrl: 'assets/icon/satellite-512.png',
-        iconSize: [28, 28],
-        className: 'tracker-satellite-marker'
-      });
-      this.clearTrackedSatellites();
-
-      this.tracked = satellites.map(details => {
-        const satelliteMarker = marker(this.markerPosition(details.position.center), {
-          icon: satelliteIcon,
-          alt: details.name,
-          title: details.name
-        }).addTo(this.map);
-        const entry = { ...details, marker: satelliteMarker };
-        const onMarkerClick = () => this.zone.run(() => {
-          this.selectSatellite(entry);
-        });
-        satelliteMarker.on('click', onMarkerClick);
-        this.markerClicks.add(() => satelliteMarker.off('click', onMarkerClick));
-        return entry;
-      });
-      this.selectSatellite(this.tracked[0]);
-      this.refreshVisibility();
-      this.refreshForecast();
-      this.markerTimer = window.setInterval(() => this.updateMarkers(), 1000);
+      this.loadedOrbits = orbits;
+      this.renderSatellites();
+      if (!this.tracked.length && !this.flightTrack) {
+        await this.showToast('No satellite positions were available.');
+      }
     } catch (error) {
       console.error('Unable to load satellite markers', error);
       await this.showToast('Unable to load satellite markers.');
@@ -294,6 +426,57 @@ export class HomePage implements OnInit, OnDestroy{
         await loading.dismiss();
       }
     }
+  }
+
+  private renderSatellites() {
+    const previousSelection = this.selected;
+    const time = new Date(this.flightTrack ? this.flightTime : Date.now());
+    const gmst = gstime(time);
+    const satellites: SatelliteDetails[] = [];
+    for (const { name, orbit } of this.loadedOrbits) {
+      const position = this.getPosition(orbit, time, gmst);
+      if (position) {
+        satellites.push({ name: name.trim(), orbit, position });
+      }
+    }
+
+    const satelliteIcon = icon({
+      iconUrl: 'assets/icon/satellite-512.png',
+      iconSize: [28, 28],
+      className: 'tracker-satellite-marker'
+    });
+    this.clearTrackedSatellites();
+
+    this.tracked = satellites.map(details => {
+      const satelliteMarker = marker(this.markerPosition(details.position.center), {
+        icon: satelliteIcon,
+        alt: details.name,
+        title: details.name
+      }).addTo(this.map);
+      const entry = { ...details, marker: satelliteMarker };
+      const onMarkerClick = () => this.zone.run(() => {
+        this.selectSatellite(entry);
+      });
+      satelliteMarker.on('click', onMarkerClick);
+      this.markerClicks.add(() => satelliteMarker.off('click', onMarkerClick));
+      return entry;
+    });
+    const selected = this.tracked.find(entry => entry.orbit === previousSelection?.orbit);
+    if (selected) {
+      this.selected = selected;
+    } else if (this.tracked.length && (!previousSelection || !this.flightTrack)) {
+      this.selectSatellite(this.tracked[0]);
+    } else {
+      this.selected = undefined;
+      this.showSatellite = false;
+    }
+    this.updateFootprints();
+    this.refreshVisibility();
+    this.refreshForecast();
+    if (!this.flightTrack) {
+      this.markerTimer = window.setInterval(() => this.updateMarkers(), 1000);
+    }
+    this.changeDetector.markForCheck();
   }
 
   private clearTrackedSatellites() {
@@ -310,20 +493,28 @@ export class HomePage implements OnInit, OnDestroy{
     this.tracked = [];
   }
 
-  private updateMarkers() {
-    const time = new Date();
+  private updateMarkers(time = new Date(), forceForecast = false) {
     const gmst = gstime(time);
+    const displayed = this.flightTrack && this.tracked.length !== this.loadedOrbits.length
+      ? new Set(this.tracked.map(({ orbit }) => orbit)) : undefined;
+    if (displayed && this.loadedOrbits.some(({ orbit }) => !displayed.has(orbit) && this.getPosition(orbit, time, gmst))) {
+      this.renderSatellites();
+      return;
+    }
     for (const entry of this.tracked) {
       const position = this.getPosition(entry.orbit, time, gmst);
       if (position) {
         entry.position = position;
         entry.marker.setLatLng(this.markerPosition(position.center));
+      } else if (this.flightTrack) {
+        this.renderSatellites();
+        return;
       }
     }
     this.updateFootprints();
     this.refreshVisibility();
     this.changeDetector.markForCheck();
-    if (this.observer && Math.floor(time.getTime() / 60000) !== this.forecastMinute) {
+    if (this.observer && (forceForecast || Math.floor(time.getTime() / 60000) !== this.forecastMinute)) {
       this.refreshForecast();
     }
   }
@@ -355,6 +546,9 @@ export class HomePage implements OnInit, OnDestroy{
         );
       });
       if (this.destroyed) {
+        return;
+      }
+      if (this.flightTrack) {
         return;
       }
       this.setObserver(latLng, 'device');
@@ -427,7 +621,7 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   toggleAircraftMode() {
-    this.aircraftMode = !this.aircraftMode;
+    this.manualAircraftMode = !this.manualAircraftMode;
     this.refreshAircraft();
   }
 
@@ -447,19 +641,19 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   private get observerHeightKm() {
-    return this.aircraftMode ? this.aircraft.altitudeFeet * KILOMETERS_PER_FOOT : 0;
+    return this.manualAircraftMode ? this.aircraft.altitudeFeet * KILOMETERS_PER_FOOT : 0;
   }
 
   private refreshAircraft() {
-    if (this.observer) {
-      this.observer = { ...this.observer, height: this.observerHeightKm };
+    if (this.manualObserver) {
+      this.manualObserver = { ...this.manualObserver, height: this.observerHeightKm };
     }
     this.refreshVisibility();
     this.refreshForecast();
   }
 
-  private aircraftDirection(azimuth: number, elevation: number) {
-    const { heading, pitch, roll } = this.aircraft;
+  private aircraftDirection(azimuth: number, elevation: number, attitude = this.flightPosition ?? this.aircraft) {
+    const { heading, pitch, roll } = attitude;
     return bodyDirection(azimuth, elevation, heading, pitch, roll);
   }
 
@@ -470,9 +664,9 @@ export class HomePage implements OnInit, OnDestroy{
     this.refreshForecast();
   }
 
-  private getLook(position: SatellitePosition) {
+  private getLook(position: SatellitePosition, observer = this.observer) {
     const referenceMHz = this.network === 'iridium' ? IRIDIUM_CENTER_FREQUENCY_MHZ : INMARSAT_DOWNLINK_REFERENCE_MHZ;
-    const look = ecfToLookAngles(this.observer, position.earthFixed);
+    const look = ecfToLookAngles(observer, position.earthFixed);
     return {
       elevation: look.elevation / RADIANS_PER_DEGREE,
       azimuth: look.azimuth / RADIANS_PER_DEGREE,
@@ -509,28 +703,34 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   private refreshForecast() {
-    if (!this.observer || !this.tracked.length) {
+    const orbits = this.flightTrack ? this.loadedOrbits : this.tracked;
+    if (!this.observer || !orbits.length) {
+      this.forecast = [];
+      this.mountForecast = [];
       return;
     }
-    const now = Date.now();
+    const now = this.flightTrack ? this.flightTime : Date.now();
+    const duration = this.flightTrack ? Math.min(60, (this.flightTrack.end - now) / 60000) : 60;
     this.forecastMinute = Math.floor(now / 60000);
     const mountSamples = mounts.map(() => [] as number[]);
-    this.forecast = Array.from({ length: 13 }, (_, index) => {
-      const minute = index * 5;
+    this.forecast = Array.from({ length: Math.ceil(duration / 5) + 1 }, (_, index) => {
+      const minute = Math.min(index * 5, duration);
       const time = new Date(now + minute * 60000);
       const gmst = gstime(time);
-      const eligible = this.tracked.flatMap(({ orbit }) => {
+      const flightPosition = this.flightTrack?.positionAt(time.getTime());
+      const observer = flightPosition ? this.flightObserver(flightPosition) : this.observer;
+      const eligible = orbits.flatMap(({ orbit }) => {
         const position = this.getPosition(orbit, time, gmst);
         if (!position) {
           return [];
         }
-        const look = this.getLook(position);
+        const look = this.getLook(position, observer);
         return look.elevation >= this.minimumElevation ? [look] : [];
       });
       if (!this.aircraftMode) {
         return { minute, count: eligible.length };
       }
-      const directions = eligible.map(({ azimuth, elevation }) => this.aircraftDirection(azimuth, elevation));
+      const directions = eligible.map(({ azimuth, elevation }) => this.aircraftDirection(azimuth, elevation, flightPosition));
       const counts = mounts.map(({ position }, mount) => {
         const count = directions.filter(direction => !isBlocked(position, direction)).length;
         mountSamples[mount].push(count);

@@ -65,13 +65,90 @@
 .left-sidebar .info-panel { overflow: visible; }
 .left-sidebar .info-panel + .info-panel { border-top: 1px solid #294252; }
 
-#map_canvas {
+.tracker-map {
   grid-area: map;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+#map_canvas {
   position: relative;
   isolation: isolate;
   width: 100%;
   min-height: 0;
 }
+
+.flight-replay {
+  padding: 6px 12px;
+  color: #e4edf5;
+  background: #14232f;
+  border-top: 1px solid #294252;
+  font-size: 0.8rem;
+}
+
+.flight-toolbar, .flight-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.flight-toolbar select {
+  margin-inline-start: 4px;
+  padding: 4px;
+  color: inherit;
+  background: #243c4d;
+  border: 1px solid #668c9f;
+}
+
+.flight-timeline {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+}
+
+.flight-timeline input { width: 100%; accent-color: #39b6dc; }
+.flight-times { justify-content: space-between; }
+.replay-attitude {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.attitude-indicator {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border: 1px solid #adbfcd;
+  border-radius: 50%;
+  background: #286384;
+}
+
+.attitude-horizon {
+  position: absolute;
+  width: 144px;
+  height: 144px;
+  background: linear-gradient(#286384 49%, #e4edf5 49% 51%, #84592f 51%);
+}
+
+.attitude-wings {
+  position: relative;
+  width: 22px;
+  height: 5px;
+  border: solid #ffdb70;
+  border-width: 0 2px 2px;
+}
+
+.flight-replay p { margin: 4px 0 0; color: #adbfcd; }
+.flight-replay p[role="alert"] { color: #ffaea2; }
 
 .map-load-button {
   position: absolute;
@@ -355,7 +432,8 @@ input[type="range"] { width: 100%; accent-color: #71cdee; }
     min-height: 100%;
   }
 
-  #map_canvas { order: -1; min-height: 55vh; }
+  .tracker-map { order: -1; }
+  #map_canvas { min-height: 55vh; }
   .left-sidebar { overflow: visible; }
   .info-panel { overflow-y: visible; border-bottom: 1px solid #294252; }
 }

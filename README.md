@@ -40,6 +40,12 @@ Angular 22 requires TypeScript 6.0.x. The browser and Android apps use Leaflet w
 
    Click a satellite to see its details and footprint. Use **Show all footprints** to overlay coverage for every loaded satellite. **Hide all footprints** returns to the selected satellite’s footprint if it was visible. Click an empty spot on the map to clear the overlays. The **Minimum elevation** slider adjusts every footprint’s radius.
 
+## KML flight replay
+
+Select **Load KML** below the map to open a single timestamped `gx:Track` with absolute altitude in meters and at least two samples. Scrub the UTC timeline or select **Play** to move the aircraft and satellites together. Optional `gx:angles` provide heading, pitch, and bank. Where attitude is missing, replay uses the direction of travel and assumes level pitch and bank.
+
+Satellite positions are estimated from the loaded orbital elements at the replay time. Accuracy depends on how close the track is to the elements’ epoch. Select **Close replay** to resume live tracking.
+
 ## Aircraft antenna simulation
 
 The map automatically loads CelesTrak data saved in the past six hours. If the cache is missing or expired, click **Load satellites** to download fresh data. If the download fails, the simulator uses the last saved data when available.
