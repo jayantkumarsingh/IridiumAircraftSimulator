@@ -20,6 +20,55 @@ const tle = [
   '2 41918  86.3985  21.0449 0002171  98.6342 261.5100 14.34217740516333',
 ].join('\r\n');
 
+test('replays a KML aircraft and satellites together on the flight timeline', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-11-25T22:00:00Z'));
+  await page.route('https://tile.openstreetmap.org/**', route => route.abort());
+  await page.route('https://celestrak.org/**', route => route.fulfill({
+    body: tle,
+    headers: { 'access-control-allow-origin': '*' }
+  }));
+  await page.goto('/');
+  const replay = page.getByRole('region', { name: 'Flight replay' });
+  await expect(replay.getByRole('button', { name: 'Load KML' })).toBeEnabled();
+  const upload = replay.locator('input[type=file]');
+  const kml = '<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2">';
+  const loadKml = (body: string) => upload.setInputFiles({
+    name: 'flight.kml', mimeType: 'application/vnd.google-earth.kml+xml', buffer: Buffer.from(kml + body + '</kml>')
+  });
+  await loadKml('<Placemark><LineString><coordinates>160,35,10000 164,36,11000</coordinates></LineString></Placemark>');
+  await expect(replay.getByRole('alert')).toContainText('timestamped KML track');
+  await loadKml('<Placemark><gx:Track><altitudeMode>absolute</altitudeMode>' +
+    '<when>2026-11-25T21:30:00Z</when><when>2026-11-25T21:50:00Z</when>' +
+    '<gx:coord>160 35 10000</gx:coord><gx:coord>164 36 11000</gx:coord></gx:Track></Placemark>');
+  const aircraft = page.locator('.flight-aircraft-marker');
+  const satellite = page.locator('.tracker-satellite-marker[title="IRIDIUM 106"]');
+  await expect(aircraft).toBeVisible();
+  await expect(satellite).toBeVisible();
+  const liveTime = Date.parse('2026-11-25T22:00:00Z');
+  const start = Date.parse('2026-11-25T21:30:00Z');
+  const midpoint = Date.parse('2026-11-25T21:40:00Z');
+  const timeline = replay.getByRole('slider');
+  await expect(timeline).toHaveValue(String(start));
+  const attitude = replay.getByRole('group', { name: 'Aircraft attitude' });
+  await expect(attitude).toContainText('Pitch 0.0°');
+  await expect(attitude).toContainText('Roll 0.0°');
+  const aircraftStart = await aircraft.getAttribute('style');
+  const satelliteStart = await satellite.getAttribute('style');
+  await timeline.fill(String(midpoint));
+  await expect(aircraft).not.toHaveAttribute('style', aircraftStart!);
+  await expect(satellite).not.toHaveAttribute('style', satelliteStart!);
+  await expect(timeline).toHaveAttribute('aria-valuetext', '2026-11-25 21:40:00 UTC');
+  await expect(page.locator('.forecast-axis')).toContainText('+10 min');
+  await replay.getByRole('combobox', { name: 'Speed' }).selectOption({ label: '60×' });
+  await replay.getByRole('button', { name: 'Play', exact: true }).click();
+  await expect.poll(async () => Number(await timeline.inputValue())).toBeGreaterThan(midpoint);
+  await replay.getByRole('button', { name: 'Pause' }).click();
+  await replay.getByRole('button', { name: 'Close replay' }).click();
+  await expect(aircraft).toHaveCount(0);
+  await expect(page.getByText(/Use your location or pick a point/)).toBeVisible();
+  expect(await page.evaluate(() => Date.now())).toBe(liveTime);
+});
+
 const gpHeader = 'OBJECT_NAME,OBJECT_ID,EPOCH,MEAN_MOTION,ECCENTRICITY,INCLINATION,RA_OF_ASC_NODE,ARG_OF_PERICENTER,MEAN_ANOMALY,NORAD_CAT_ID,ELEMENT_SET_NO,BSTAR,MEAN_MOTION_DOT,MEAN_MOTION_DDOT';
 const gpRow = (name: string, id: number, anomaly: number) =>
   [name, '', '2026-11-25T22:00:00.000000', '1.0027', '0.0002', '0.02', '44', '15', anomaly, id, '999', '0', '0', '0'].join(',');

@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { FormsModule } from '@angular/forms';
 import { CommonModule } from '@angular/common';
 import { provideHttpClient } from '@angular/common/http';
 import { IonicModule, Platform } from '@ionic/angular/lazy';
@@ -12,7 +13,7 @@ describe('HomePage', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       declarations: [ HomePage ],
-      imports: [CommonModule, IonicModule.forRoot()],
+      imports: [CommonModule, FormsModule, IonicModule.forRoot()],
       providers: [provideHttpClient(), { provide: Platform, useValue: { ready: () => Promise.resolve() } }]
     }).compileComponents();
 
