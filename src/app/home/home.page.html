@@ -233,6 +233,81 @@
         }
         @if (flightError) { <p role="alert">{{ flightError }}</p> }
       </section>
+      <details class="antenna-performance">
+        <summary>Antenna performance</summary>
+        <p>Load satellites and use aircraft mode or load a KML replay. The estimate uses the selected network’s
+          reference frequency.</p>
+        <div class="antenna-inputs">
+            <fieldset>
+              <legend>Antenna</legend>
+              <label>Mount
+                <select [ngModel]="mountIndex" (ngModelChange)="setMount($event)">
+                  @for (mount of mounts; track mount.name; let j = $index) {
+                    <option [ngValue]="j">{{ mount.name }}</option>
+                  }
+                </select>
+              </label>
+              @for (control of antennaControls; track control.key) {
+                <label>{{ control.label }}
+                  <input type="number" step="any" [(ngModel)]="antenna[control.key]"
+                    (ngModelChange)="clearAntennaResults()">
+                </label>
+              }
+            </fieldset>
+          <fieldset>
+            <legend>Downlink</legend>
+            <label>Satellite EIRP (dBm)
+              <input type="number" step="any" [(ngModel)]="antennaEirpDbm"
+                (ngModelChange)="clearAntennaResults()">
+            </label>
+            <label>Receiver sensitivity (dBm)
+              <input type="number" step="any" [(ngModel)]="antennaSensitivityDbm"
+                (ngModelChange)="clearAntennaResults()">
+            </label>
+          </fieldset>
+        </div>
+        <p>Pointing angles are relative to the aircraft. Azimuth runs from the nose toward the right wing
+          (0°–360°). Elevation runs from straight down to straight up (−90° to 90°).
+          Enter a beamwidth above 0° and up to 360°, and a cable loss of 0 dB or more.</p>
+        <button type="button" class="location-button" [disabled]="!canEvaluateAntenna || loadingSatellites"
+          (click)="evaluateAntenna()">{{ flightTrack ? 'Evaluate flight' : 'Evaluate current position' }}</button>
+        @if (antennaSamples; as samples) {
+          <p>The estimate uses the strongest unblocked satellite above the minimum elevation.
+            A negative margin is below the entered threshold. The estimated pattern caps off-axis loss at 30 dB.</p>
+          @if (samples.length > 1) {
+            <p>At or above threshold at <strong>{{ antennaThresholdCount }} of {{ samples.length }}</strong> sampled points.</p>
+          }
+          <div class="antenna-results" tabindex="0" role="region" aria-label="Antenna performance results">
+            <table>
+              <caption>{{ samples.length }} {{ samples.length === 1 ? 'sample' : 'samples' }}</caption>
+              <thead><tr><th scope="col">Time (UTC)</th><th scope="col">Satellite</th>
+                <th scope="col">Received power</th><th scope="col">Link margin</th></tr></thead>
+              <tbody>
+                @for (sample of samples; track sample.time) {
+                  <tr>
+                    <th scope="row">
+                      @if (flightTrack) {
+                        <button type="button" class="location-button secondary" (click)="seekFlight(sample.time)">
+                          {{ sample.time | date:'HH:mm:ss':'UTC' }}
+                        </button>
+                      } @else {
+                        {{ sample.time | date:'HH:mm:ss':'UTC' }}
+                      }
+                    </th>
+                    @if (sample.link; as link) {
+                      <td>{{ link.satellite }}</td>
+                      <td>{{ link.powerDbm | number:'1.1-1' }} dBm</td>
+                      <td [class.negative-margin]="link.marginDb < 0">{{ link.marginDb | number:'1.1-1' }} dB</td>
+                    } @else {
+                      <td colspan="3">No eligible link</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </details>
     </div>
 
     @if (showLocation) {

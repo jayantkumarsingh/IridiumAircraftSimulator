@@ -150,6 +150,42 @@
 .flight-replay p { margin: 4px 0 0; color: #adbfcd; }
 .flight-replay p[role="alert"] { color: #ffaea2; }
 
+.antenna-performance {
+  padding: 12px;
+  background: #142333;
+  color: #e5edf4;
+
+  summary { cursor: pointer; font-weight: 600; }
+  p { font-size: 0.875rem; }
+}
+
+.antenna-inputs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 10px;
+
+  fieldset { min-width: 0; border: 1px solid #526577; }
+  label { display: grid; gap: 4px; margin-bottom: 8px; }
+  input, select {
+    width: 100%;
+    padding: 4px;
+    color: inherit;
+    background: #0d1b29;
+    border: 1px solid #526577;
+  }
+}
+
+.antenna-results {
+  max-height: 20rem;
+  overflow: auto;
+  margin-top: 12px;
+
+  table { width: 100%; border-collapse: collapse; }
+  caption { text-align: left; }
+  th, td { padding: 6px; text-align: left; border-bottom: 1px solid #526577; }
+  .negative-margin { color: #ffaea2; }
+}
+
 .map-load-button {
   position: absolute;
   top: 50%;

@@ -14,6 +14,8 @@ import type { EcfVec3, GeodeticLocation, SatRec } from 'satellite.js';
 import { bodyDirection, drawAirframe, isBlocked, mounts } from './airframe';
 import { parseFlightTrack } from './flight-track';
 import type { FlightPosition, FlightTrack } from './flight-track';
+import { antennaPower, validAntenna } from './antenna-performance';
+import type { Antenna, AntennaLink } from './antenna-performance';
 
 
 const EARTH_RADIUS_KM = 6371;
@@ -34,6 +36,11 @@ interface SatelliteDetails {
   name: string;
   orbit: SatRec;
   position: SatellitePosition;
+}
+
+interface AntennaSample {
+  time: number;
+  link: AntennaLink | null;
 }
 
 @Component({
@@ -67,6 +74,87 @@ export class HomePage implements OnInit, OnDestroy{
   private flightMarker?: Marker;
   private playbackTimer?: number;
   private loadedOrbits: SatelliteOrbit[] = [];
+
+  readonly antennaControls = [
+    { key: 'gainDbi', label: 'Peak gain (dBi)' },
+    { key: 'beamwidth', label: 'Half-power beamwidth (°)' },
+    { key: 'azimuth', label: 'Pointing azimuth (°)' },
+    { key: 'elevation', label: 'Pointing elevation (°)' },
+    { key: 'cableLossDb', label: 'Cable loss (dB)' }
+  ] as const;
+  antenna: Omit<Antenna, 'mount'> = { gainDbi: 3, beamwidth: 120, azimuth: 0, elevation: 90, cableLossDb: 1 };
+  antennaEirpDbm: number | null = null;
+  antennaSensitivityDbm: number | null = null;
+  private antennaRun?: {
+    track?: FlightTrack;
+    orbits: SatelliteOrbit[];
+    observer: GeodeticLocation;
+    samples: AntennaSample[];
+  };
+
+  get canEvaluateAntenna() {
+    return this.aircraftMode && !!this.observer && this.loadedOrbits.length > 0
+      && Number.isFinite(this.antennaEirpDbm) && Number.isFinite(this.antennaSensitivityDbm)
+      && validAntenna({ ...this.antenna, mount: this.mountIndex });
+  }
+
+  get antennaSamples() {
+    const run = this.antennaRun;
+    return this.aircraftMode && run && run.track === this.flightTrack
+      && run.orbits === this.loadedOrbits && (run.track || run.observer === this.observer)
+      ? run.samples : undefined;
+  }
+
+  get antennaThresholdCount() {
+    return this.antennaSamples?.filter(({ link }) => link && link.marginDb >= 0).length ?? 0;
+  }
+
+  clearAntennaResults() {
+    this.antennaRun = undefined;
+  }
+
+  evaluateAntenna() {
+    const eirp = this.antennaEirpDbm;
+    const sensitivity = this.antennaSensitivityDbm;
+    if (!this.canEvaluateAntenna || eirp === null || sensitivity === null) {
+      return;
+    }
+    const antenna = { ...this.antenna, mount: this.mountIndex };
+    const track = this.flightTrack;
+    const intervals = track ? Math.min(240, Math.ceil((track.end - track.start) / 30000)) : 0;
+    const times = track && intervals > 0
+      ? Array.from({ length: intervals + 1 }, (_, index) =>
+        Math.round(track.start + (track.end - track.start) * index / intervals))
+      : [track?.start ?? Date.now()];
+    this.antennaRun = {
+      track,
+      orbits: this.loadedOrbits,
+      observer: this.observer,
+      samples: times.map(timestamp => {
+        const time = new Date(timestamp);
+        const gmst = gstime(time);
+        const flightPosition = track?.positionAt(timestamp);
+        const observer = flightPosition ? this.flightObserver(flightPosition) : this.observer;
+        let link: AntennaLink | null = null;
+        for (const { name, orbit } of this.loadedOrbits) {
+          const position = this.getPosition(orbit, time, gmst);
+          if (!position) {
+            continue;
+          }
+          const { azimuth, elevation, pathLossDb } = this.getLook(position, observer);
+          if (elevation < this.minimumElevation || pathLossDb === null) {
+            continue;
+          }
+          const direction = this.aircraftDirection(azimuth, elevation, flightPosition);
+          const powerDbm = antennaPower(antenna, direction, eirp, pathLossDb);
+          if (powerDbm !== null && (!link || powerDbm > link.powerDbm)) {
+            link = { satellite: name, powerDbm, marginDb: powerDbm - sensitivity };
+          }
+        }
+        return { time: timestamp, link };
+      })
+    };
+  }
 
   get observer(): GeodeticLocation {
     return this.flightPosition ? this.flightObserver(this.flightPosition) : this.manualObserver;
@@ -634,6 +722,7 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   setMount(index: number) {
+    this.clearAntennaResults();
     this.mountIndex = index;
     this.redrawAirframe();
     this.refreshVisibility();
@@ -645,6 +734,7 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   private refreshAircraft() {
+    this.clearAntennaResults();
     if (this.manualObserver) {
       this.manualObserver = { ...this.manualObserver, height: this.observerHeightKm };
     }
@@ -658,6 +748,7 @@ export class HomePage implements OnInit, OnDestroy{
   }
 
   setElevation(value: number) {
+    this.clearAntennaResults();
     this.minimumElevation = value;
     this.updateFootprints();
     this.refreshVisibility();
